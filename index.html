@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Interactive map of Thai GL series: actresses, ships, networks and years, built from MyDramaList data.">
+<style>html{color-scheme:light dark}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
+<title>Thai GL Atlas</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Inter:wght@400;500;600&display=swap">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<style>
+/* Layout: sticky toolbar over a graph canvas (left) and a detail drawer (right); stacks on phones. */
+:root{
+  --bg:#f3f2f8; --panel:#ffffff; --fg:#1d1a29; --muted:#6a6580; --line:#dcd9e8;
+  --actress:#c2255c; --series:#2f5fd0; --net:#b86e00; --ship:#c2255c; --hi:#1d1a29;
+  --font-d:"Bricolage Grotesque","Inter",system-ui,sans-serif; --font-b:"Inter",system-ui,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#13101b; --panel:#1c1828; --fg:#efecf8; --muted:#9a94b3; --line:#322d45;
+  --actress:#ff6f9f; --series:#7ea2ff; --net:#f0b44c; --ship:#ff6f9f; --hi:#ffffff; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#13101b; --panel:#1c1828; --fg:#efecf8; --muted:#9a94b3; --line:#322d45;
+  --actress:#ff6f9f; --series:#7ea2ff; --net:#f0b44c; --ship:#ff6f9f; --hi:#ffffff; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--font-b);font-size:14px;line-height:1.45;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:16px}
+h1{font-family:var(--font-d);font-weight:700;font-size:clamp(26px,4vw,40px);margin:0;letter-spacing:-.02em;text-wrap:balance}
+h2{font-family:var(--font-d);font-size:20px;margin:0 0 4px;text-wrap:balance}
+a{color:var(--series)}
+.top{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:baseline;justify-content:space-between;margin-bottom:12px}
+.stats{display:flex;flex-wrap:wrap;gap:6px 18px;color:var(--muted);font-size:13px}
+.stats b{color:var(--fg);font-variant-numeric:tabular-nums}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.tabs{display:flex;gap:4px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:3px}
+.tabs button{all:unset;cursor:pointer;padding:6px 12px;border-radius:8px;font-weight:500;color:var(--muted);white-space:nowrap}
+.tabs button[aria-selected="true"]{background:var(--fg);color:var(--bg)}
+.tabs button:focus-visible,select:focus-visible,input:focus-visible,.card:focus-visible,.row:focus-visible{outline:2px solid var(--series);outline-offset:2px}
+select,input[type=search]{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit;min-width:0}
+input[type=search]{flex:1 1 160px;max-width:260px}
+label.chk{display:flex;gap:6px;align-items:center;color:var(--muted);cursor:pointer}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:12px;align-items:start}
+@media (max-width:860px){.main{grid-template-columns:minmax(0,1fr)}}
+.view{background:var(--panel);border:1px solid var(--line);border-radius:12px;min-width:0;overflow:hidden}
+#graph{height:min(70vh,680px);min-height:420px;position:relative}
+#graph svg{width:100%;height:100%;display:block;cursor:grab}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;padding:8px 12px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
+.legend i{display:inline-block;width:10px;height:10px;margin-right:5px;border-radius:50%;vertical-align:-1px}
+.side{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;min-width:0;position:sticky;top:8px;max-height:calc(100vh - 16px);overflow:auto}
+@media (max-width:860px){.side{position:static;max-height:none}}
+.side p{margin:6px 0}.muted{color:var(--muted)}
+.chip{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:1px 9px;margin:2px 4px 2px 0;font-size:12px;cursor:pointer;background:transparent;color:var(--fg);font-family:inherit}
+.chip:hover{border-color:var(--fg)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:8px 0}.kv dt{color:var(--muted)}.kv dd{margin:0}
+.n{font-variant-numeric:tabular-nums}
+/* graph */
+.edge{stroke:var(--muted);stroke-opacity:.35;fill:none}
+.edge.ship{stroke:var(--ship);stroke-opacity:.55}
+.edge.dim{stroke-opacity:.06}.edge.on{stroke-opacity:.95}
+.node text{font-size:11px;fill:var(--fg);paint-order:stroke;stroke:var(--panel);stroke-width:3px;pointer-events:none}
+.node{cursor:pointer}.node.dim{opacity:.18}
+.node.sel .shape{stroke:var(--hi);stroke-width:3}
+.a .shape{fill:var(--actress)}.s .shape{fill:var(--series)}.w .shape{fill:var(--net)}
+/* timeline */
+.tl{display:flex;gap:10px;overflow-x:auto;padding:12px;align-items:flex-start}
+.col{flex:0 0 220px;display:flex;flex-direction:column;gap:8px}
+.col h3{font-family:var(--font-d);font-size:28px;margin:0;letter-spacing:-.02em}
+.col small{color:var(--muted)}
+.card{border:1px solid var(--line);border-radius:10px;padding:8px 10px;cursor:pointer;background:var(--bg)}
+.card:hover,.card.sel{border-color:var(--fg)}
+.card b{display:block;font-weight:600}.card span{color:var(--muted);font-size:12px}
+.score{float:right;color:var(--series);font-weight:600}
+/* ships table */
+.rows{padding:6px 12px 12px}
+.row{display:grid;grid-template-columns:34px minmax(0,1.2fr) minmax(0,2fr);gap:8px 12px;padding:10px 4px;border-bottom:1px solid var(--line);cursor:pointer;align-items:center}
+.row:hover,.row.sel{background:color-mix(in srgb,var(--ship) 8%,transparent)}
+.row .rk{font-family:var(--font-d);font-size:22px;color:var(--muted)}
+.row .nm{font-weight:600}
+.bars{display:flex;gap:3px;flex-wrap:wrap}
+.bars i{font-style:normal;font-size:11px;border-radius:4px;padding:1px 6px;background:var(--ship);color:var(--bg)}
+@media (max-width:520px){.row{grid-template-columns:28px minmax(0,1fr)}.row .bars{grid-column:2}}
+.foot{color:var(--muted);font-size:12px;margin-top:12px;max-width:80ch}
+.empty{padding:40px 16px;text-align:center;color:var(--muted)}
+</style>
+</head>
+<body>
+
+<div class="top">
+  <h1>Thai GL Atlas</h1>
+  <div class="stats" id="stats"></div>
+</div>
+
+<div class="bar">
+  <div class="tabs" role="tablist" id="tabs">
+    <button role="tab" data-v="ships" aria-selected="true">Ship map</button>
+    <button role="tab" data-v="web" aria-selected="false">Series web</button>
+    <button role="tab" data-v="time" aria-selected="false">Timeline</button>
+    <button role="tab" data-v="rank" aria-selected="false">Ship ranking</button>
+  </div>
+  <input type="search" id="q" placeholder="Search actress or series" aria-label="Search actress or series">
+  <select id="y0" aria-label="From year"></select>
+  <select id="y1" aria-label="To year"></select>
+  <select id="net" aria-label="Network or platform"></select>
+  <label class="chk" id="netwrap"><input type="checkbox" id="shownet"> Show networks</label>
+</div>
+
+<div class="main">
+  <div class="view" id="view"></div>
+  <aside class="side" id="side"></aside>
+</div>
+
+<p class="foot">Data: MyDramaList list "Thai GL Shows" (51 titles), fetched 01/12/2026, plus Roller Coaster, added by hand from the cast pages of Shelly and Pundao. Only leads tagged Main Role are shown. MDL does not list production companies, so each series is tied to its broadcaster or streaming platform instead. Year is the first airing year. A ship is a lead pair from a two-lead series (plus the three pairs in Girl Rules). Older titles missing from that list, such as Yes or No (2010), are not included.</p>
+
+<script>
+const S=[
+// [mdlId, title, year, networks, eps, score, leads[[name,personId]], pairs(optional, index pairs)]
+[707221,"GAP",2022,["Channel 3"],12,7.7,[["Becky",43559],["Freen",70935]]],
+[737825,"Show Me Love",2023,[],9,6.7,[["Engfa",109275],["Charlotte",109277]]],
+[749573,"Love Senior",2023,["GMM 25","WeTV"],10,7.0,[["Anda",89955],["Lookkaew",118715]]],
+[732637,"23.5",2024,["GMM 25"],12,7.7,[["Milk",54685],["Love",30769]]],
+[749165,"My Marvellous Dream Is You",2024,["Channel 3"],12,7.2,[["Fay",122437],["May",122483]]],
+[757405,"The Secret of Us",2024,["Channel 3"],8,8.0,[["Lingling",57745],["Orm",45763]]],
+[756591,"The Loyal Pin",2024,["Workpoint TV"],16,8.4,[["Becky",43559],["Freen",70935]]],
+[768499,"Affair",2024,["One 31"],8,8.2,[["Sonya",124955],["Lookmhee",121023]]],
+[707335,"Reverse 4 You",2024,["Channel 3","Netflix"],8,7.7,[["Christine",114253],["Mae",114255]]],
+[753553,"Apple My Love",2024,[],6,7.6,[["Ormsin",43713],["Folk",110985]]],
+[758583,"Pluto",2024,["GMM 25"],12,8.5,[["Namtan",15217],["Film",39803]]],
+[763563,"Petrichor",2024,["iQIYI","One 31"],10,8.3,[["Engfa",109275],["Charlotte",109277]]],
+[762237,"Mate",2024,["Amarin TV 34"],12,7.6,[["Oaey",89957],["Grace",21827]]],
+[738599,"Us",2025,["GMM 25"],12,8.4,[["Bonnie",124781],["Emi",76447]]],
+[762529,"Reverse with Me",2025,["Channel 3"],8,7.9,[["Pitcha",18865],["Natt",99351]]],
+[788386,"Denied Love",2025,[],10,7.9,[["June",121937],["Enjoy",100759]]],
+[780098,"Whale Store xoxo",2025,["GMM 25"],10,8.1,[["Milk",54685],["Love",30769]]],
+[777171,"Only You",2025,["Channel 3"],14,7.1,[["Lingling",57745],["Orm",45763]]],
+[786904,"Harmony Secret",2025,["One 31"],8,8.2,[["Lookmhee",121023],["Sonya",124955]]],
+[779132,"Somewhere Somehow",2025,["Workpoint TV"],13,8.2,[["Fay",122437],["May",122483]]],
+[777043,"Poisonous Love",2025,["One 31"],10,8.3,[["Jayna",150680],["Ginny",148536]]],
+[781276,"Queendom",2025,["WeTV"],12,8.5,[["Arhoung",110927],["P.amp",128221]]],
+[788098,"Love Design",2025,[],8,8.5,[["Kao",7534],["Janeyeh",12638]]],
+[787382,"Player",2025,[],12,7.8,[["Memi",151286],["Ice",10599]]],
+[789946,"Dangerous Queen",2025,[],8,7.6,[["Tangkwa",151864],["Nur",132353]]],
+[789966,"Unlimited Love",2025,[],10,6.9,[["Engfa",109275],["Charlotte",109277]]],
+[785658,"My Safe Zone",2025,["Channel 3"],8,7.9,[["Lena",17415],["Miu",136907]]],
+[777596,"ClaireBell",2025,[],8,8.6,[["Mable",146840],["Pangjie",148496]]],
+[769279,"Runaway",2025,[],8,7.8,[["Miusic",21164],["Plaifah",48097],["Piano",152950]],[]],
+[782588,"Roller Coaster",2025,[],8,8.2,[["Pundao",148560],["Neko",23168],["Shelly",148976]],[[0,2]]],
+[788132,"Like a Palette",2025,[],8,7.3,[["Thongfah",118383],["Prigkhing",30773]]],
+[784754,"The Earth",2026,["Channel 7"],8,8.4,[["Apple",11303],["Mim (Panthita)",151324]]],
+[792718,"Be My Angel",2026,[],8,7.1,[["Baipor",110729],["BamBam",141745]]],
+[799262,"Heart Code",2026,["Monomax"],7,8.5,[["Tungpang",23667],["Jessie",29871]]],
+[801016,"I Wanna Be Sup'tar",2026,["One 31","oneD"],8,7.6,[["Lilly",19330],["Belle",122967]]],
+[795374,"Play Park",2026,["Channel 3"],8,7.1,[["Yada",13272],["Tan",154814]]],
+[784756,"The Water",2026,["Channel 7"],8,8.3,[["Engfa",109275],["Charlotte",109277]]],
+[804976,"Hometown Romance",2026,["One 31","oneD"],8,8.5,[["Sonya",124955],["Lookmhee",121023]]],
+[779160,"Shades",2026,[],6,8.5,[["Mook",9875],["Niky",99545],["Opal",146832],["Mint",115443],["Ploy",146834],["England",146828],["Puyfai",146830]],[]],
+[780112,"Girl Rules",2026,["GMM 25"],12,7.7,[["Namtan",15217],["Film",39803],["Milk",54685],["Love",30769],["View",30771],["Mim (Rattanawadee)",124331]],[[0,1],[2,3],[4,5]]],
+[801310,"Fulfill",2026,["Channel 3"],8,7.8,[["Bam",133577],["Oom",16416]]],
+[798360,"Love beyond Dreams",2026,[],7,8.5,[["Aya",117161],["Miephat",141291]]],
+[784758,"The Air",2026,["Channel 7"],8,8.2,[["Becky",43559],["Freen",70935]]],
+[784664,"Enemies with Benefits",2026,["GMM 25","oneD"],10,8.4,[["Jan",13814],["JingJing",21107]]],
+[797344,"Chasing Love",2026,["One 31","oneD"],8,7.7,[["Nile",123487],["Namwan",159780]]],
+[803698,"AI Girl",2026,[],7,8.0,[["Myyu",156078],["Chanya",126621]]],
+[802502,"In Love Forever",2026,["Channel 3"],12,7.2,[["Lingling",57745],["Orm",45763]]],
+[784760,"The Fire",2026,["Channel 7"],8,8.3,[["Namneung",44305],["Noey",44301]]],
+[797736,"Moonshadow",2026,["GMM 25","oneD"],10,7.6,[["Emi",76447],["Bonnie",124781]]],
+[805774,"Juliet & Juliet",2026,["One 31","oneD"],8,8.6,[["MingMing",127255],["Nepjune",160802]]],
+[776639,"Khom Khlang",2026,["WeTV"],10,8.5,[["Puinoon",160314],["Bint",62829]]],
+[0,"Third Person",2026,["Channel 3"],10,7.9,[["Garn",83641],["Mimie",163022],["Piglet",10915]],[]]
+].map(r=>({id:r[0],t:r[1],y:r[2],net:r[3],ep:r[4],sc:r[5],leads:r[6].map(l=>({n:l[0],id:l[1]})),
+  pairs:r[7]||(r[6].length===2?[[0,1]]:[])}));
+
+const $=s=>document.querySelector(s);
+const state={v:"ships",y0:2022,y1:2026,net:"",q:"",shownet:false,sel:null};
+const years=[...new Set(S.map(s=>s.y))].sort();
+const allNets=[...new Set(S.flatMap(s=>s.net))].sort();
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const person=new Map();S.forEach(s=>s.leads.forEach(l=>person.set(l.id,l.n)));
+const link=(id)=>`https://mydramalist.com/people/${id}`;
+const slink=s=>s.id?`https://mydramalist.com/${s.id}`:`https://mydramalist.com/search?q=${encodeURIComponent(s.t)}`;
+
+function filtered(){
+  const q=state.q.trim().toLowerCase();
+  return S.filter(s=>s.y>=state.y0&&s.y<=state.y1&&(!state.net||s.net.includes(state.net))&&
+    (!q||s.t.toLowerCase().includes(q)||s.leads.some(l=>l.n.toLowerCase().includes(q))));
+}
+function derive(list){
+  const act=new Map(),ships=new Map();
+  list.forEach(s=>{
+    s.leads.forEach(l=>{const a=act.get(l.id)||{id:l.id,n:l.n,series:[]};a.series.push(s);act.set(l.id,a)});
+    s.pairs.forEach(([i,j])=>{
+      const a=s.leads[i],b=s.leads[j],k=[a.id,b.id].sort((x,y)=>x-y).join("-");
+      const sh=ships.get(k)||{k,a:a.id,b:b.id,series:[]};sh.series.push(s);ships.set(k,sh)});
+  });
+  return {act,ships};
+}
+// Fandom names where they differ from a plain join of the two names; all others join the first names.
+const SHIP_NAMES={"43559-70935":"FreenBecky","109275-109277":"EngLot","45763-57745":"LingOrm","30769-54685":"MilkLove","15217-39803":"NamtanFilm"};
+const first=n=>n.split(" ")[0];
+const shipName=sh=>SHIP_NAMES[[sh.a,sh.b].sort((x,y)=>x-y).join("-")]||first(person.get(sh.a))+first(person.get(sh.b));
+
+/* ---------- controls ---------- */
+function initControls(){
+  const ys=years.map(y=>`<option value="${y}">${y}</option>`).join("");
+  $("#y0").innerHTML=ys;$("#y1").innerHTML=ys;$("#y0").value=state.y0;$("#y1").value=state.y1;
+  $("#net").innerHTML=`<option value="">All networks</option>`+allNets.map(n=>`<option>${esc(n)}</option>`).join("");
+  $("#y0").onchange=e=>{state.y0=+e.target.value;if(state.y0>state.y1){state.y1=state.y0;$("#y1").value=state.y1}render()};
+  $("#y1").onchange=e=>{state.y1=+e.target.value;if(state.y1<state.y0){state.y0=state.y1;$("#y0").value=state.y0}render()};
+  $("#net").onchange=e=>{state.net=e.target.value;render()};
+  $("#q").oninput=e=>{state.q=e.target.value;render()};
+  $("#shownet").onchange=e=>{state.shownet=e.target.checked;render()};
+  document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>{
+    state.v=b.dataset.v;document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-selected",x===b));render()});
+}
+function select(type,id){state.sel={type,id};render(true)}
+
+/* ---------- side panel ---------- */
+function side(list,d){
+  const el=$("#side"),sel=state.sel;
+  if(!sel){
+    const top=[...d.ships.values()].sort((a,b)=>b.series.length-a.series.length).slice(0,5);
+    el.innerHTML=`<h2>How to read this</h2>
+      <p class="muted">Pick an actress, ship or series to see where it connects. Filters above apply to every view.</p>
+      <p><b>Most repeated ships in view</b></p>`+
+      (top.map(sh=>`<button class="chip" data-t="ship" data-i="${sh.k}">${esc(shipName(sh))} <span class="n">${sh.series.length}</span></button>`).join("")||`<p class="muted">No series match these filters.</p>`);
+  }else if(sel.type==="actress"){
+    const a=d.act.get(sel.id);const all=S.filter(s=>s.leads.some(l=>l.id===sel.id));
+    const partners=new Set();d.ships.forEach(sh=>{if(sh.a===sel.id)partners.add(sh.b);if(sh.b===sel.id)partners.add(sh.a)});
+    el.innerHTML=`<h2>${esc(person.get(sel.id))}</h2><p class="muted">${all.length} lead role${all.length>1?"s":""} in the full list, ${a?a.series.length:0} in view</p>
+      <p><a href="${link(sel.id)}" target="_blank" rel="noopener">MyDramaList profile</a></p>
+      <p><b>Ships</b></p>${[...partners].map(p=>{const sh=[...d.ships.values()].find(x=>(x.a===sel.id&&x.b===p)||(x.b===sel.id&&x.a===p));return `<button class="chip" data-t="ship" data-i="${sh.k}">${esc(shipName(sh))} <span class="n">${sh.series.length}</span></button>`}).join("")||`<span class="muted">None in view</span>`}
+      <p><b>Series</b></p>${all.sort((x,y)=>x.y-y.y).map(s=>`<button class="chip" data-t="series" data-i="${s.id||s.t}">${esc(s.t)} <span class="n">${s.y}</span></button>`).join("")}`;
+  }else if(sel.type==="ship"){
+    const sh=d.ships.get(sel.id);
+    if(!sh){el.innerHTML=`<p class="muted">Ship not in current filter.</p>`}else
+    el.innerHTML=`<h2>${esc(shipName(sh))}</h2><p class="muted">${sh.series.length} series together</p>
+      <p><button class="chip" data-t="actress" data-i="${sh.a}">${esc(person.get(sh.a))}</button><button class="chip" data-t="actress" data-i="${sh.b}">${esc(person.get(sh.b))}</button></p>
+      <p><b>Series</b></p>`+sh.series.sort((x,y)=>x.y-y.y).map(s=>`<div class="card" style="margin-bottom:6px"><span class="score">${s.sc}</span><b>${esc(s.t)}</b><span>${s.y} · ${s.ep} eps · ${esc(s.net.join(", ")||"Network not listed")}</span></div>`).join("");
+  }else if(sel.type==="series"){
+    const s=S.find(x=>(x.id||x.t)===sel.id);
+    el.innerHTML=`<h2>${esc(s.t)}</h2><p><a href="${slink(s)}" target="_blank" rel="noopener">Open on MyDramaList</a></p>
+      <dl class="kv"><dt>Year</dt><dd>${s.y}</dd><dt>Episodes</dt><dd>${s.ep}</dd><dt>MDL score</dt><dd class="n">${s.sc}</dd>
+      <dt>Network</dt><dd>${s.net.map(n=>`<button class="chip" data-t="net" data-i="${esc(n)}">${esc(n)}</button>`).join("")||"Not listed"}</dd></dl>
+      <p><b>Leads</b></p>${s.leads.map(l=>`<button class="chip" data-t="actress" data-i="${l.id}">${esc(l.n)}</button>`).join("")}`;
+  }else if(sel.type==="net"){
+    const ss=S.filter(s=>s.net.includes(sel.id)).sort((a,b)=>a.y-b.y);
+    el.innerHTML=`<h2>${esc(sel.id)}</h2><p class="muted">${ss.length} series</p>`+ss.map(s=>`<button class="chip" data-t="series" data-i="${s.id||s.t}">${esc(s.t)} <span class="n">${s.y}</span></button>`).join("");
+  }
+  el.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{
+    const t=b.dataset.t,i=b.dataset.i;select(t,(t==="actress")?+i:(t==="series"&&/^\d+$/.test(i))?+i:i)});
+}
+
+/* ---------- graph ---------- */
+let sim;
+function graph(list,d,mode){
+  const host=$("#view");host.innerHTML=`<div id="graph"></div><div class="legend"><span><i style="background:var(--actress)"></i>Actress</span>${mode==="web"?`<span><i style="background:var(--series);border-radius:2px"></i>Series</span>`:""}${mode==="web"&&state.shownet?`<span><i style="background:var(--net);border-radius:2px;transform:rotate(45deg)"></i>Network</span>`:""}<span>${mode==="ships"?"Line thickness = series together":"Drag nodes, scroll to zoom"}</span></div>`;
+  if(!list.length){$("#graph").innerHTML=`<div class="empty">No series match these filters.</div>`;return}
+  const nodes=[],links=[],idx=new Map();
+  const add=n=>{idx.set(n.key,n);nodes.push(n)};
+  d.act.forEach(a=>{if(mode==="ships"&&![...d.ships.values()].some(s=>s.a===a.id||s.b===a.id)&&a.series.length&&!d.ships.size){}
+    add({key:"a"+a.id,type:"actress",id:a.id,label:a.n,r:5+Math.min(a.series.length,6)*1.6})});
+  if(mode==="ships"){
+    // drop actresses with no ship in view (ensemble-only leads)
+    const inShip=new Set();d.ships.forEach(s=>{inShip.add("a"+s.a);inShip.add("a"+s.b)});
+    for(let i=nodes.length-1;i>=0;i--)if(!inShip.has(nodes[i].key)){idx.delete(nodes[i].key);nodes.splice(i,1)}
+    d.ships.forEach(sh=>links.push({source:"a"+sh.a,target:"a"+sh.b,w:sh.series.length,kind:"ship",ship:sh.k}));
+  }else{
+    list.forEach(s=>{const k="s"+(s.id||s.t);add({key:k,type:"series",id:s.id||s.t,label:s.t,r:7});
+      s.leads.forEach(l=>links.push({source:"a"+l.id,target:k,w:1,kind:"lead"}));
+      if(state.shownet)s.net.forEach(n=>{const nk="w"+n;if(!idx.has(nk))add({key:nk,type:"net",id:n,label:n,r:9});links.push({source:k,target:nk,w:1,kind:"net"})})});
+  }
+  const el=$("#graph"),W=el.clientWidth,H=el.clientHeight;
+  const svg=d3.select(el).append("svg").attr("viewBox",[0,0,W,H]);
+  const g=svg.append("g");
+  svg.call(d3.zoom().scaleExtent([.3,4]).on("zoom",e=>g.attr("transform",e.transform)));
+  const link=g.append("g").selectAll("line").data(links).join("line").attr("class",l=>"edge "+(l.kind==="ship"?"ship":"")).attr("stroke-width",l=>l.kind==="ship"?1.5+l.w*1.6:1);
+  const node=g.append("g").selectAll("g").data(nodes,n=>n.key).join("g")
+    .attr("class",n=>"node "+(n.type==="actress"?"a":n.type==="series"?"s":"w"))
+    .attr("tabindex",0).attr("role","button").attr("aria-label",n=>n.label)
+    .on("click",(e,n)=>select(n.type,n.id)).on("keydown",(e,n)=>{if(e.key==="Enter")select(n.type,n.id)})
+    .call(d3.drag().on("start",(e,n)=>{if(!e.active)sim.alphaTarget(.25).restart();n.fx=n.x;n.fy=n.y})
+      .on("drag",(e,n)=>{n.fx=e.x;n.fy=e.y}).on("end",(e,n)=>{if(!e.active)sim.alphaTarget(0);n.fx=n.fy=null}));
+  node.each(function(n){const s=d3.select(this);
+    if(n.type==="actress")s.append("circle").attr("class","shape").attr("r",n.r);
+    else if(n.type==="series")s.append("rect").attr("class","shape").attr("x",-n.r).attr("y",-n.r).attr("width",n.r*2).attr("height",n.r*2).attr("rx",2);
+    else s.append("rect").attr("class","shape").attr("x",-n.r).attr("y",-n.r).attr("width",n.r*2).attr("height",n.r*2).attr("rx",2).attr("transform","rotate(45)");
+    if(n.type==="actress"||(n.type!=="series")||nodes.length<90)s.append("text").attr("x",n.r+4).attr("y",4).text(n.label);});
+  node.on("mouseenter",(e,n)=>hl(n)).on("mouseleave",()=>hl(null));
+  function hl(n){
+    const near=new Set();if(n){near.add(n.key);links.forEach(l=>{if(l.source.key===n.key)near.add(l.target.key);if(l.target.key===n.key)near.add(l.source.key)})}
+    node.classed("dim",x=>n&&!near.has(x.key));
+    link.classed("dim",l=>n&&!(l.source.key===n.key||l.target.key===n.key)).classed("on",l=>n&&(l.source.key===n.key||l.target.key===n.key));
+  }
+  const sel=state.sel;
+  node.classed("sel",n=>sel&&n.type===sel.type&&n.id===sel.id);
+  if(sel&&sel.type==="ship")node.classed("sel",n=>n.type==="actress"&&(d.ships.get(sel.id)||{}).a===n.id||n.type==="actress"&&(d.ships.get(sel.id)||{}).b===n.id);
+  sim=d3.forceSimulation(nodes).force("link",d3.forceLink(links).id(n=>n.key).distance(l=>l.kind==="ship"?60:l.kind==="net"?70:42).strength(l=>l.kind==="ship"?.5:.7))
+    .force("charge",d3.forceManyBody().strength(mode==="ships"?-170:-90)).force("center",d3.forceCenter(W/2,H/2))
+    .force("collide",d3.forceCollide(n=>n.r+(mode==="ships"?16:6))).force("x",d3.forceX(W/2).strength(.05)).force("y",d3.forceY(H/2).strength(.05))
+    .on("tick",()=>{link.attr("x1",l=>l.source.x).attr("y1",l=>l.source.y).attr("x2",l=>l.target.x).attr("y2",l=>l.target.y);
+      node.attr("transform",n=>`translate(${n.x},${n.y})`)});
+  link.on("click",(e,l)=>{if(l.ship)select("ship",l.ship)}).style("cursor",l=>l.ship?"pointer":"default");
+}
+
+/* ---------- timeline ---------- */
+function timeline(list,d){
+  const ys=[...new Set(list.map(s=>s.y))].sort();
+  $("#view").innerHTML=`<div class="tl">`+(ys.map(y=>{const ss=list.filter(s=>s.y===y).sort((a,b)=>b.sc-a.sc);
+    return `<div class="col"><div><h3>${y}</h3><small>${ss.length} series</small></div>`+ss.map(s=>`<div class="card ${state.sel&&state.sel.type==="series"&&state.sel.id===(s.id||s.t)?"sel":""}" tabindex="0" data-i="${s.id||s.t}"><span class="score">${s.sc}</span><b>${esc(s.t)}</b><span>${esc(s.leads.slice(0,4).map(l=>l.n).join(" · "))}${s.leads.length>4?" +"+(s.leads.length-4):""}</span><br><span>${esc(s.net.join(", ")||"Network not listed")}</span></div>`).join("")+`</div>`}).join("")||`<div class="empty">No series match these filters.</div>`)+`</div>`;
+  document.querySelectorAll(".card[data-i]").forEach(c=>{const f=()=>select("series",/^\d+$/.test(c.dataset.i)?+c.dataset.i:c.dataset.i);c.onclick=f;c.onkeydown=e=>{if(e.key==="Enter")f()}});
+}
+
+/* ---------- ranking ---------- */
+function ranking(list,d){
+  const rows=[...d.ships.values()].sort((a,b)=>b.series.length-a.series.length||shipName(a).localeCompare(shipName(b)));
+  $("#view").innerHTML=`<div class="rows">`+(rows.map((sh,i)=>`<div class="row ${state.sel&&state.sel.id===sh.k?"sel":""}" tabindex="0" data-k="${sh.k}"><span class="rk n">${i+1}</span><span class="nm">${esc(shipName(sh))}<br><small class="muted n">${sh.series.length} series, ${Math.min(...sh.series.map(s=>s.y))} to ${Math.max(...sh.series.map(s=>s.y))}</small></span><span class="bars">${sh.series.sort((a,b)=>a.y-b.y).map(s=>`<i title="${esc(s.t)}">${esc(s.t)} ${s.y}</i>`).join("")}</span></div>`).join("")||`<div class="empty">No ships match these filters.</div>`)+`</div>`;
+  document.querySelectorAll(".row").forEach(r=>{const f=()=>select("ship",r.dataset.k);r.onclick=f;r.onkeydown=e=>{if(e.key==="Enter")f()}});
+}
+
+function render(keepView){
+  const list=filtered(),d=derive(list);
+  $("#netwrap").hidden=state.v!=="web";
+  const all=derive(S);
+  $("#stats").innerHTML=`<span><b>${list.length}</b> series</span><span><b>${d.act.size}</b> actresses</span><span><b>${d.ships.size}</b> ships</span><span><b>${new Set(list.flatMap(s=>s.net)).size}</b> networks</span>`;
+  if(sim)sim.stop();
+  if(state.v==="ships")graph(list,d,"ships");else if(state.v==="web")graph(list,d,"web");
+  else if(state.v==="time")timeline(list,d);else ranking(list,d);
+  side(list,d);
+}
+initControls();render();
+let rt;addEventListener("resize",()=>{clearTimeout(rt);rt=setTimeout(()=>{if(state.v==="ships"||state.v==="web")render()},250)});
+</script>
+</body>
+</html>
