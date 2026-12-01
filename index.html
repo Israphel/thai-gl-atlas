@@ -41,7 +41,7 @@ label.chk{display:flex;gap:6px;align-items:center;color:var(--muted);cursor:poin
 .main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:12px;align-items:start}
 @media (max-width:860px){.main{grid-template-columns:minmax(0,1fr)}}
 .view{background:var(--panel);border:1px solid var(--line);border-radius:12px;min-width:0;overflow:hidden}
-#graph{height:min(70vh,680px);min-height:420px;position:relative}
+#graph{height:calc(100vh - 230px);height:calc(100dvh - 230px);min-height:480px;position:relative}
 #graph svg{width:100%;height:100%;display:block;cursor:grab}
 .legend{display:flex;flex-wrap:wrap;gap:4px 14px;padding:8px 12px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
 .legend i{display:inline-block;width:10px;height:10px;margin-right:5px;border-radius:50%;vertical-align:-1px}
@@ -247,6 +247,12 @@ function side(list,d){
 
 /* ---------- graph ---------- */
 let sim;
+// Size the graph to the space left in the window below its own top edge, minus the legend and a bottom gap.
+function fit(el){
+  const legend=el.nextElementSibling,lh=legend?legend.offsetHeight:0;
+  const top=el.getBoundingClientRect().top+window.scrollY;
+  el.style.height=Math.max(480,Math.floor(window.innerHeight-top-lh-16))+"px";
+}
 function graph(list,d,mode){
   const host=$("#view");host.innerHTML=`<div id="graph"></div><div class="legend"><span><i style="background:var(--actress)"></i>Actress</span>${mode==="web"?`<span><i style="background:var(--series);border-radius:2px"></i>Series</span>`:""}${mode==="web"&&state.shownet?`<span><i style="background:var(--net);border-radius:2px;transform:rotate(45deg)"></i>Network</span>`:""}<span>${mode==="ships"?"Line thickness = series together":"Drag nodes, scroll to zoom"}</span></div>`;
   if(!list.length){$("#graph").innerHTML=`<div class="empty">No series match these filters.</div>`;return}
@@ -264,7 +270,7 @@ function graph(list,d,mode){
       s.leads.forEach(l=>links.push({source:"a"+l.id,target:k,w:1,kind:"lead"}));
       if(state.shownet)s.net.forEach(n=>{const nk="w"+n;if(!idx.has(nk))add({key:nk,type:"net",id:n,label:n,r:9});links.push({source:k,target:nk,w:1,kind:"net"})})});
   }
-  const el=$("#graph"),W=el.clientWidth,H=el.clientHeight;
+  const el=$("#graph");fit(el);const W=el.clientWidth,H=el.clientHeight;
   const svg=d3.select(el).append("svg").attr("viewBox",[0,0,W,H]);
   const g=svg.append("g");
   svg.call(d3.zoom().scaleExtent([.3,4]).on("zoom",e=>g.attr("transform",e.transform)));
