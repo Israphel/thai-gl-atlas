@@ -27,7 +27,7 @@ Everything is in `index.html`: tokens and styles at the top, markup, then one sc
 - If a source is blocked, say so and ask the user. Do not get around bot protection with spoofed headers or similar.
 - Only leads tagged "Main Role" go in. MyDramaList has no production company field, so networks and platforms stand in for it.
 - Check a new title against the existing rows so a person keeps the same id and display name everywhere. Two people can share a nickname, for example Mim (Panthita) and Mim (Rattanawadee).
-- Update the "Data" line in the page footer and `README.md` when the source list or fetch date changes.
+- Keep the data notes in `README.md` only (the page itself has no data footer). Update them when the source list or fetch date changes.
 
 ## Images
 

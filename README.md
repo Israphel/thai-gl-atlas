@@ -16,7 +16,7 @@ Filters for year range, network and free-text search apply to every view. Clicki
 ## Data
 
 - Source: the MyDramaList list "Thai GL Shows" (51 titles), read on 01/12/2026, plus *Roller Coaster* (2025), added by hand.
-- Only leads tagged "Main Role" are included.
+- Only leads tagged "Main Role" are included. Year is the first airing year.
 - MyDramaList does not list production companies, so each series is linked to its broadcaster or streaming platform instead.
 - A ship is a lead pair from a two-lead series. Girl Rules has three hand-set pairs. Runaway, Third Person and Shades have no ships.
 - Ship names use the fandom name where one is known (FreenBecky, EngLot, LingOrm, MilkLove, NamtanFilm) and otherwise join the two first names.
